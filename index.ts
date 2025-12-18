@@ -14,8 +14,9 @@ import * as dotenv from 'dotenv';
 
 dotenv.config();
 
-// Token addresses
+// Token addresses. get funds from faucet at bottom of the page here https://docs.tempo.xyz/quickstart/faucet#funding-others
 const TOKEN_ADDRESS = '0x20c0000000000000000000000000000000000000' as Address; //PathUSD
+const FEE_TOKEN_ADDRESS = '0x20c0000000000000000000000000000000000003' as Address; //ThetaUSD
 const RECIPIENT_ADDRESS = '0xe7ff2df8253c4c6111269f9ba12d91bd07412615' as Address;
 
 async function main() {
@@ -38,7 +39,9 @@ async function main() {
   // Create Tempo client with tempoActions extension
   const client = createClient({
     account,
-    chain: tempoTestnet,
+    chain: tempoTestnet.extend({
+      feeToken: FEE_TOKEN_ADDRESS,
+    }),
     transport: http(rpcUrl),
   })
     .extend(publicActions)
@@ -63,8 +66,6 @@ async function main() {
     args: [RECIPIENT_ADDRESS, amount]
   });
   
-  console.log('Submitting transaction using sendTransactionSync...');
-
   const calls = [
     {
       to: TOKEN_ADDRESS,
@@ -79,16 +80,28 @@ async function main() {
   ];
   
   try {
-    // Use viem's sendTransactionSync with Tempo's calls property  
+    // Use viem's sendTransactionSync with Tempo's calls property. note that this requires a paid rpc url
     const receipt = await client.sendTransactionSync({
       calls,
       nonceKey: 0n, // Protocol nonce
     });
 
-    console.log(`Creating Tempo transaction with ${calls.length} calls...`);
-    
-    console.log(`✅ Transaction submitted! Hash: ${receipt.transactionHash}`);
+    console.log(`Creating Tempo transaction with ${calls.length} calls using ${FEE_TOKEN_ADDRESS} as fee token...`);
+    console.log(`Calls: \n${calls.map((call, idx) => `  [${idx}] to: ${call.to}, data: ${call.data}`).join('\n')}`);
+    console.log(`\n===============================================`)    
+    console.log(`✅ Transaction submitted!`);
     console.log(`View on explorer: https://explore.tempo.xyz/tx/${receipt.transactionHash}`);
+    console.log(`===============================================`)
+
+    // Use trace_replayTransaction RPC method to get traces
+    console.log('Fetching transaction traces...');
+    const traceResult = await (client.request as <T = unknown>(args: { method: string; params: unknown[] }) => Promise<T>)({
+      method: 'trace_replayTransaction',
+      params: [receipt.transactionHash, ['trace']],
+    });
+    
+    console.log('Transaction traces:');
+    console.log(JSON.stringify(traceResult, null, 2));
   } catch (error) {
     console.error('Error submitting transaction:', error);
     throw error;
